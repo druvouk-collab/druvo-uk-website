@@ -267,6 +267,7 @@ async def checkout_page(request: Request):
             "checkout_ready": checkout_ready,
             "payments_enabled": payments_enabled,
             "email_orders": settings.email_orders_enabled,
+            "email_orders_connected": settings.email_orders_connected,
             "stripe_publishable_key": settings.stripe_publishable_key if payments_enabled else "",
         },
     )

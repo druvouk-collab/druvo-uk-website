@@ -6,7 +6,14 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from app.config import get_settings
-from app.services.order_service import CheckoutLine, CheckoutRequest, WebsiteOrderService
+from app.lib.druvo_api.errors import CatalogApiError
+from app.services.order_service import (
+    CheckoutLine,
+    CheckoutRequest,
+    WebsiteOrderService,
+    clean_email_order_ref,
+    new_email_order_ref,
+)
 from app.services.shipping_service import calculate_shipping
 
 router = APIRouter(prefix="/api/checkout", tags=["checkout"])
@@ -38,7 +45,44 @@ class CheckoutOrderPayload(BaseModel):
     customer_email: str
     customer_name: str = ""
     external_order_id: str = ""
+    phone: str = Field(default="", max_length=40)
+    delivery_postcode: str = Field(default="", max_length=12)
     lines: list[CheckoutLinePayload]
+
+
+@router.post("/email-order")
+async def submit_email_order(payload: CheckoutOrderPayload) -> dict:
+    """Order by email: send the basket to DRUVO Website Orders. No payment is taken.
+
+    The browser keeps one reference per basket and re-sends it on retry, so a retried
+    submission returns the same order instead of reserving stock twice.
+    """
+    if not get_settings().email_orders_connected:
+        raise HTTPException(status_code=503, detail="Order by email is not connected to DRUVO.")
+    order_ref = clean_email_order_ref(payload.external_order_id) or new_email_order_ref()
+    try:
+        return await orders.submit_email_order(
+            CheckoutRequest(
+                customer_email=payload.customer_email,
+                customer_name=payload.customer_name,
+                phone=payload.phone,
+                delivery_postcode=payload.delivery_postcode,
+                lines=[
+                    CheckoutLine(
+                        sku=line.sku,
+                        quantity=line.quantity,
+                        unit_price_gbp=line.unit_price_gbp,
+                        variant_id=line.variant_id,
+                    )
+                    for line in payload.lines
+                ],
+            ),
+            order_ref=order_ref,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except (RuntimeError, CatalogApiError) as exc:
+        raise HTTPException(status_code=503, detail="We couldn't place your order just now. Please try again.") from exc
 
 
 @router.post("/validate")
