@@ -116,3 +116,21 @@ def test_map_order_payload():
     assert order.id == "web-abc123"
     assert order.total_gbp == 25.0
     assert order.lines[0].sku == "HD-GRY-L"
+
+
+def test_map_product_keeps_variant_photo_for_colour_switch():
+    product = map_product(
+        {
+            "id": "18", "slug": "druvo-0002", "name": "Shacket", "description": "",
+            "category_slug": "", "category_name": "", "brand": "", "condition": "New",
+            "images": [],
+            "variants": [
+                {"sku": "DRUVO-0002-L-GREEN", "size": "L", "colour": "Green", "stock_quantity": 2,
+                 "price_gbp": 27.99, "image_path": "product_18/green_front.jpg"},
+                {"sku": "DRUVO-0002-L-BLACK", "size": "L", "colour": "Black", "stock_quantity": 1,
+                 "price_gbp": 31.34},
+            ],
+        }
+    )
+    assert product.variants[0].image == "/api/catalog/images/product_18/green_front.jpg"
+    assert product.variants[1].image == ""
