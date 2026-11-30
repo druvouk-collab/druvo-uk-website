@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 import uuid
 from typing import Any
 
@@ -25,6 +26,9 @@ from app.storage.checkout_store import (
 
 logger = logging.getLogger(__name__)
 _LINE_NAME_RE = re.compile(r"^(?P<sku>.+?) × (?P<quantity>\d+)$")
+
+
+RESERVATION_MINUTES = 30
 
 
 class StripeCheckoutService:
@@ -106,9 +110,36 @@ class StripeCheckoutService:
                 }
             )
 
+        # Hold the exact items in DRUVO before the customer goes to Stripe, so nobody else
+        # (eBay, another website customer) can buy the same unit while they pay.
+        try:
+            await self._orders.reserve_for_payment(
+                CheckoutRequest(customer_email=customer_email, customer_name=customer_name, lines=lines),
+                external_order_id=order_ref,
+                shipping_gbp=shipping_quote.shipping_gbp,
+            )
+        except CatalogApiError as exc:
+            raise ValueError("Sorry, these items are no longer available.") from exc
+
         self._configure_stripe()
-        session = stripe.checkout.Session.create(
+        try:
+            session = self._create_stripe_session(order_ref, customer_email, customer_name, lines_json,
+                                                  shipping_quote, stripe_line_items)
+        except Exception:
+            await self._orders.release_reservation(order_ref)
+            raise
+        attach_session(order_ref, session.id)
+        return {
+            "checkout_url": session.url,
+            "session_id": session.id,
+            "external_order_id": order_ref,
+        }
+
+    def _create_stripe_session(self, order_ref, customer_email, customer_name, lines_json, shipping_quote, stripe_line_items):
+        return stripe.checkout.Session.create(
             mode="payment",
+            # Stripe's shortest allowed expiry: the held item is released 30 min after an abandoned checkout.
+            expires_at=int(time.time()) + RESERVATION_MINUTES * 60,
             currency="gbp",
             customer_email=customer_email.strip(),
             client_reference_id=order_ref,
@@ -123,12 +154,6 @@ class StripeCheckoutService:
             success_url=f"{self._settings.public_site_url}/checkout/success?session_id={{CHECKOUT_SESSION_ID}}",
             cancel_url=f"{self._settings.public_site_url}/checkout/cancel?external_order_id={order_ref}",
         )
-        attach_session(order_ref, session.id)
-        return {
-            "checkout_url": session.url,
-            "session_id": session.id,
-            "external_order_id": order_ref,
-        }
 
     async def handle_webhook(self, payload: bytes, signature: str) -> dict[str, Any]:
         if not self._settings.stripe_webhook_secret:
@@ -147,7 +172,11 @@ class StripeCheckoutService:
         if event_type == "checkout.session.completed":
             return await self._fulfill_completed_session(event["data"]["object"])
         if event_type == "checkout.session.expired":
-            return self._mark_expired(event["data"]["object"])
+            session = event["data"]["object"]
+            external_order_id = self._external_order_id(session)
+            if external_order_id:
+                await self._orders.release_reservation(external_order_id)
+            return self._mark_expired(session)
         return {"handled": False, "event_type": event_type}
 
     async def _fulfill_completed_session(self, session: Any) -> dict[str, Any]:
@@ -164,6 +193,22 @@ class StripeCheckoutService:
             order = await self._orders.get_by_external_id(external_order_id)
             return {"handled": True, "duplicate": True, "order": order}
 
+        try:
+            confirmed = await self._orders.confirm_payment(
+                external_order_id,
+                stripe_session_id=self._session_field(session, "id"),
+                stripe_payment_intent_id=self._payment_intent_id(session),
+            )
+        except CatalogApiError as exc:
+            if exc.cause == "reservation_expired":
+                logger.error("Paid checkout %s arrived after its reservation was released; refund needed.", external_order_id)
+                raise RuntimeError("Payment arrived after the reservation expired; the owner must refund it.") from exc
+            raise RuntimeError("DRUVO master order system could not confirm the paid order.") from exc
+        if confirmed is not None:
+            mark_status(external_order_id, "paid")
+            return {"handled": True, "duplicate": bool(confirmed.get("duplicate")), "order": confirmed}
+
+        # Older checkout created before reservations: create the order now.
         try:
             result = await self._orders.submit_after_payment(
                 CheckoutRequest(

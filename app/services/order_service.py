@@ -129,6 +129,42 @@ class WebsiteOrderService:
         }
         return await client.submit_order(payload)
 
+    async def reserve_for_payment(
+        self, request: CheckoutRequest, *, external_order_id: str, shipping_gbp: float = 0.0
+    ) -> dict:
+        """Hold the exact items in DRUVO while the customer pays on Stripe (no emails yet)."""
+        client = self._client
+        if client is None:
+            raise RuntimeError("Card checkout needs CATALOG_SOURCE=druvo_api with DRUVO API settings.")
+        return await client.submit_order(
+            {
+                "external_order_id": external_order_id.strip(),
+                "customer_email": request.customer_email.strip(),
+                "customer_name": request.customer_name.strip(),
+                "payment_provider": "stripe",
+                "awaiting_payment": True,
+                "shipping_gbp": round(float(shipping_gbp), 2),
+                "lines": [
+                    {"sku": line.sku, "quantity": line.quantity, "unit_price_gbp": line.unit_price_gbp}
+                    for line in request.lines
+                ],
+            }
+        )
+
+    async def confirm_payment(self, external_order_id: str, *, stripe_session_id: str, stripe_payment_intent_id: str):
+        client = self._client
+        if client is None:
+            raise RuntimeError("DRUVO API is not configured.")
+        return await client.confirm_payment(
+            external_order_id, stripe_session_id=stripe_session_id, stripe_payment_intent_id=stripe_payment_intent_id,
+        )
+
+    async def release_reservation(self, external_order_id: str) -> bool:
+        client = self._client
+        if client is None:
+            return False
+        return await client.expire_reservation(external_order_id)
+
     async def submit_email_order(self, request: CheckoutRequest, *, order_ref: str) -> dict:
         """Send an Order by email request to DRUVO Website Orders (no payment taken).
 
