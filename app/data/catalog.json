@@ -36,10 +36,7 @@
       "brand": "BALANCE",
       "condition": "New",
       "images": [
-        "/static/images/catalog/live/balance-cream-tracksuit-l-1.jpg",
-        "/static/images/catalog/live/balance-cream-tracksuit-l-2.jpg",
-        "/static/images/catalog/live/balance-cream-tracksuit-l-3.jpg",
-        "/static/images/catalog/live/balance-cream-tracksuit-l-4.jpg"
+        "/static/images/catalog/live/balance-cream-tracksuit-l-1.jpg"
       ],
       "variants": [
         {
