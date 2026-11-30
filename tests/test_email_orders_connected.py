@@ -133,8 +133,77 @@ async def test_email_order_route_off_unless_connected(client):
 
 
 @pytest.mark.asyncio
-async def test_checkout_page_shows_connected_form(connected, client):
+async def test_checkout_page_shows_connected_form(connected, client, monkeypatch):
+    from app.lib.druvo_api.client import DruvoApiClient
+
+    async def up(self, timeout=3.0):
+        return True
+
+    monkeypatch.setattr(DruvoApiClient, "is_reachable", up)  # DRUVO answering
     page = await client.get("/checkout")
     assert page.status_code == 200
     assert 'id="email-order-form"' in page.text and 'id="email-order-submit"' in page.text
     assert "mailto:" in page.text  # written-email fallback still offered
+
+
+@pytest.mark.asyncio
+async def test_checkout_says_ordering_unavailable_when_druvo_is_offline(connected, client, monkeypatch):
+    from app.lib.druvo_api.client import DruvoApiClient
+
+    async def down(self, timeout=3.0):
+        return False
+
+    monkeypatch.setattr(DruvoApiClient, "is_reachable", down)
+    page = await client.get("/checkout")
+    assert page.status_code == 200
+    assert 'id="ordering-unavailable"' in page.text
+    assert "Ordering is temporarily unavailable" in page.text
+    assert 'id="email-order-form"' not in page.text and 'id="email-order-submit"' not in page.text
+
+
+@pytest.mark.asyncio
+async def test_checkout_shows_form_when_druvo_answers(connected, client, monkeypatch):
+    from app.lib.druvo_api.client import DruvoApiClient
+
+    async def up(self, timeout=3.0):
+        return True
+
+    monkeypatch.setattr(DruvoApiClient, "is_reachable", up)
+    page = await client.get("/checkout")
+    assert 'id="email-order-form"' in page.text and 'id="ordering-unavailable"' not in page.text
+    assert page.text.count('id="email-order-panel"') == 1
+
+
+@pytest.mark.asyncio
+async def test_product_page_is_temporarily_unavailable_not_404_when_druvo_offline(connected, client, monkeypatch):
+    import httpx
+
+    from app.lib.druvo_api.client import DruvoApiClient
+    from app.lib.druvo_api.errors import CatalogApiError
+
+    for failure in (CatalogApiError("Could not reach DRUVO API.", cause="ConnectError"),
+                    httpx.HTTPStatusError("530", request=httpx.Request("GET", "http://x"), response=httpx.Response(530))):
+        async def boom(self, slug, _f=failure):
+            raise _f
+
+        monkeypatch.setattr(DruvoApiClient, "get_product", boom)
+        page = await client.get("/product/druvo-0002")
+        assert page.status_code == 503
+        assert page.headers.get("retry-after") == "300"
+        assert "Temporarily unavailable" in page.text
+
+    async def missing(self, slug):
+        return None
+
+    monkeypatch.setattr(DruvoApiClient, "get_product", missing)
+    assert (await client.get("/product/no-such-item")).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_static_mode_checkout_has_one_order_panel(client, monkeypatch):
+    monkeypatch.setenv("CATALOG_SOURCE", "static")
+    get_settings.cache_clear()
+    page = await client.get("/checkout")
+    assert page.text.count('id="email-order-panel"') == 1
+    assert page.text.count("No payment is taken on this website") == 1
+    assert 'id="email-order-link"' in page.text

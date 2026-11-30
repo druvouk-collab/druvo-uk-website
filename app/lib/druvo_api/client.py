@@ -57,6 +57,17 @@ class DruvoApiClient:
         except httpx.HTTPError as exc:
             raise CatalogApiError("Could not reach DRUVO API.", cause=type(exc).__name__) from exc
 
+    async def is_reachable(self, timeout: float = 3.0) -> bool:
+        """True when DRUVO's API answers its health check quickly (used before taking orders)."""
+        if not self.base_url or not self.api_key:
+            return False
+        try:
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                response = await client.get(f"{self.base_url}/api/v1/health", headers=self._headers())
+            return response.status_code == 200
+        except httpx.HTTPError:
+            return False
+
     async def list_products(self) -> list[Product]:
         response = await self._request("GET", "/api/v1/products")
         if response.status_code == 401 or response.status_code == 403:
