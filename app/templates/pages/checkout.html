@@ -60,11 +60,11 @@
     </div>
     {% elif payments_enabled %}
     <div class="notice">
-      Secure test-mode payment via Stripe. Your DRUVO order is created only after payment is confirmed — not when you reach the success page.
+      Secure {% if stripe_test_mode %}test-mode {% endif %}card payment via Stripe. Your DRUVO order is created only after payment is confirmed — not when you reach the success page.
     </div>
     {% else %}
     <div class="notice">
-      Orders submit to DRUVO AI master inventory. Stripe test-mode payments are not configured — configure Stripe env vars to enable card checkout.
+      Card payments are not available right now. Please try again later or contact us.
     </div>
     {% endif %}
     <form id="checkout-form" class="form-grid two" aria-label="Checkout details">
@@ -78,14 +78,15 @@
     </form>
     <p id="checkout-status" class="product-meta" role="status" aria-live="polite"></p>
     <button id="place-order" class="btn btn-primary" type="button" {% if not checkout_ready %}disabled{% endif %} style="margin-top:1rem;">
-      {% if payments_enabled %}Pay securely with Stripe (test mode){% elif checkout_ready %}Place order{% else %}Place order (DRUVO API not configured){% endif %}
+      {% if payments_enabled %}Pay securely with Stripe{% if stripe_test_mode %} (test mode){% endif %}{% elif checkout_ready %}Place order{% else %}Place order (DRUVO API not configured){% endif %}
     </button>
   </section>
   <aside class="summary-card">
     <h2>Order summary</h2>
     <div id="checkout-summary"
          data-checkout-ready="{{ 'true' if checkout_ready else 'false' }}"
-         data-payments-enabled="{{ 'true' if payments_enabled else 'false' }}">
+         data-payments-enabled="{{ 'true' if payments_enabled else 'false' }}"
+         data-stripe-test-mode="{{ 'true' if stripe_test_mode else 'false' }}">
       <p class="product-meta">Loading basket…</p>
     </div>
   </aside>

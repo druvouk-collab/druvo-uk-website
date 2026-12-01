@@ -292,7 +292,7 @@ function initProductPage() {
 
       name: root.dataset.name,
 
-      image: root.dataset.image,
+      image: variant.image || root.dataset.image,
 
       size: variant.size,
 
