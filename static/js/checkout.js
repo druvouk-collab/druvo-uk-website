@@ -189,9 +189,88 @@ async function placeOrder() {
   }
 }
 
+// Order by email, connected to DRUVO: one reference per basket, re-sent on retry so a
+// double click or network retry never reserves the item twice.
+const EMAIL_ORDER_REF_KEY = "druvo_email_order_ref";
+
+function basketSignature(cart) {
+  return cart.map((item) => `${item.sku}x${item.quantity}`).sort().join("|");
+}
+
+function emailOrderRef(cart) {
+  const signature = basketSignature(cart);
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(EMAIL_ORDER_REF_KEY) || "null");
+    if (saved && saved.signature === signature && saved.ref) return saved.ref;
+  } catch (_error) {
+    /* ignore unreadable storage */
+  }
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+  const bytes = crypto.getRandomValues(new Uint8Array(10));
+  const ref = `DRUVO-W-${Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("")}`;
+  try {
+    sessionStorage.setItem(EMAIL_ORDER_REF_KEY, JSON.stringify({ signature, ref }));
+  } catch (_error) {
+    /* storage unavailable: the server still refuses duplicates by reference */
+  }
+  return ref;
+}
+
+export async function submitEmailOrder() {
+  const status = document.getElementById("checkout-status");
+  const button = document.getElementById("email-order-submit");
+  const cart = getCart();
+  if (!cart.length) {
+    status.textContent = "Your basket is empty.";
+    return;
+  }
+  const name = document.getElementById("eo-name")?.value?.trim();
+  const email = document.getElementById("eo-email")?.value?.trim();
+  const postcode = document.getElementById("eo-postcode")?.value?.trim();
+  const phone = document.getElementById("eo-phone")?.value?.trim() || "";
+  if (!name || !email || !postcode) {
+    status.textContent = "Please enter your name, email and delivery postcode.";
+    return;
+  }
+  const ref = emailOrderRef(cart);
+  button.disabled = true;
+  status.textContent = "Sending your order…";
+  try {
+    const response = await fetch("/api/checkout/email-order", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({
+        customer_email: email,
+        customer_name: name,
+        phone,
+        delivery_postcode: postcode,
+        external_order_id: ref,
+        lines: cart.map((item) => ({
+          sku: item.sku,
+          quantity: item.quantity,
+          unit_price_gbp: item.price_gbp,
+          ...(item.variant_id != null ? { variant_id: item.variant_id } : {}),
+        })),
+      }),
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.detail || "Your order could not be sent. Please try again.");
+    sessionStorage.removeItem(EMAIL_ORDER_REF_KEY);
+    localStorage.removeItem("druvo_uk_cart");
+    document.getElementById("email-order-form")?.remove();
+    button.remove();
+    status.innerHTML = `Thank you — we're holding your item(s). Your order reference is <strong>${escapeHtml(payload.order_ref)}</strong>. We've emailed ${escapeHtml(email)} and will reply with the delivery cost and how to pay.`;
+    document.dispatchEvent(new CustomEvent("druvo:cart-updated"));
+  } catch (error) {
+    status.textContent = error.message || "Your order could not be sent. Please try again.";
+    button.disabled = false;
+  }
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   renderSummary();
   document.getElementById("place-order")?.addEventListener("click", placeOrder);
+  document.getElementById("email-order-submit")?.addEventListener("click", submitEmailOrder);
 });
 
 document.addEventListener("druvo:cart-updated", renderSummary);

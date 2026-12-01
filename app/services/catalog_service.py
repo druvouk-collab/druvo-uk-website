@@ -5,6 +5,8 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, replace
 
+import httpx
+
 from app.config import Settings, get_settings
 from app.data import mock_catalog, static_catalog
 from app.lib.druvo_api.client import DruvoApiClient
@@ -98,6 +100,20 @@ class CatalogService:
             return self._proxy_product(product) if product else None
         except CatalogApiError:
             return None
+
+    async def lookup_product(self, slug: str) -> tuple[Product | None, bool]:
+        """(product, unavailable). unavailable=True means DRUVO couldn't be reached,
+        so the page must say "temporarily unavailable", not "not found"."""
+        if not self.uses_live_api:
+            return self._local_catalog.get_product(slug), False
+        client = DruvoApiClient.from_settings(self._settings)
+        try:
+            product = await client.get_product(slug)
+        except (CatalogApiError, httpx.HTTPError) as exc:
+            # HTTPError covers Cloudflare 502/530 pages when the Mac or tunnel is down.
+            logger.warning("DRUVO product lookup unavailable: %s", exc)
+            return None, True
+        return (self._proxy_product(product) if product else None), False
 
     async def get_category(self, slug: str) -> Category | None:
         categories = await self.list_categories()

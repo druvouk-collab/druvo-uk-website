@@ -13,6 +13,7 @@ class ProductVariant:
     stock_quantity: int
     price_gbp: float
     variant_id: int | None = None
+    image: str = ""  # website proxy path of this variant's own photo, if any
 
     @property
     def in_stock(self) -> bool:

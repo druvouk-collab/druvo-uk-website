@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     site_url: str = "http://127.0.0.1:8080"
     contact_email: str = "druvo.uk@gmail.com"
     catalog_source: str = "mock"
+    # "email": no online payment; with CATALOG_SOURCE=druvo_api the Order by email
+    # button sends the order to DRUVO Website Orders (stock reserved, emails sent).
+    order_mode: str = ""
     druvo_api_base_url: str = ""
     druvo_api_key: str = ""
     druvo_api_timeout_seconds: int = 30
@@ -66,8 +69,20 @@ class Settings(BaseSettings):
 
     @property
     def email_orders_enabled(self) -> bool:
-        """Free-hosting mode: customers order by email, no online payment."""
-        return self.catalog_source == "static"
+        """Customers order by email, no online payment (static catalogue or ORDER_MODE=email)."""
+        if self.catalog_source == "static":
+            return True
+        return self.catalog_source == "druvo_api" and self.order_mode.strip().lower() == "email"
+
+    @property
+    def email_orders_connected(self) -> bool:
+        """Order by email sends the basket to DRUVO Website Orders instead of opening a mailto."""
+        return (
+            self.catalog_source == "druvo_api"
+            and self.order_mode.strip().lower() == "email"
+            and bool(self.druvo_api_base_url)
+            and bool(self.druvo_api_key)
+        )
 
     @property
     def email_configured(self) -> bool:
@@ -84,6 +99,7 @@ class Settings(BaseSettings):
             and bool(self.druvo_api_base_url)
             and bool(self.druvo_api_key)
             and self.stripe_enabled
+            and not self.email_orders_enabled
         )
 
     @property

@@ -57,6 +57,17 @@ class DruvoApiClient:
         except httpx.HTTPError as exc:
             raise CatalogApiError("Could not reach DRUVO API.", cause=type(exc).__name__) from exc
 
+    async def is_reachable(self, timeout: float = 3.0) -> bool:
+        """True when DRUVO's API answers its health check quickly (used before taking orders)."""
+        if not self.base_url or not self.api_key:
+            return False
+        try:
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                response = await client.get(f"{self.base_url}/api/v1/health", headers=self._headers())
+            return response.status_code == 200
+        except httpx.HTTPError:
+            return False
+
     async def list_products(self) -> list[Product]:
         response = await self._request("GET", "/api/v1/products")
         if response.status_code == 401 or response.status_code == 403:
@@ -81,6 +92,29 @@ class DruvoApiClient:
         response.raise_for_status()
         payload = response.json()
         return [map_category(item) for item in payload.get("categories", [])]
+
+    async def confirm_payment(self, order_ref: str, *, stripe_session_id: str, stripe_payment_intent_id: str) -> dict | None:
+        """Mark a held card order as paid. None when DRUVO has no held order (older checkout)."""
+        response = await self._request(
+            "POST", f"/api/v1/orders/{order_ref}/payment-confirmed",
+            json={"stripe_session_id": stripe_session_id, "stripe_payment_intent_id": stripe_payment_intent_id},
+        )
+        if response.status_code == 404:
+            return None
+        if response.status_code == 409:
+            raise CatalogApiError("Checkout reservation had already expired.", cause="reservation_expired")
+        if response.status_code >= 400:
+            raise CatalogApiError("DRUVO API rejected payment confirmation.", cause=f"http_{response.status_code}")
+        return response.json()
+
+    async def expire_reservation(self, order_ref: str) -> bool:
+        """Release a held card order's stock. False when DRUVO has no such order."""
+        response = await self._request("POST", f"/api/v1/orders/{order_ref}/payment-expired")
+        if response.status_code == 404:
+            return False
+        if response.status_code >= 400:
+            raise CatalogApiError("DRUVO API rejected reservation release.", cause=f"http_{response.status_code}")
+        return bool(response.json().get("released"))
 
     async def submit_order(self, payload: dict) -> dict:
         response = await self._request("POST", "/api/v1/orders", json=payload)

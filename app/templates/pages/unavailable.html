@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block robots %}noindex, nofollow{% endblock %}
+{% block content %}
+<div class="container page-header">
+  <h1>Temporarily unavailable</h1>
+  <p>We can't show this item or take orders right now because our stock system is briefly offline. Nothing has been ordered or reserved.</p>
+  <p class="product-meta">Please try again in a few minutes — your basket is saved in this browser.</p>
+  <p style="margin-top:1.5rem;">
+    <a class="btn btn-primary" href="">Try again</a>
+    <a class="btn btn-secondary" href="/" style="margin-left:0.5rem;">Return home</a>
+  </p>
+</div>
+{% endblock %}

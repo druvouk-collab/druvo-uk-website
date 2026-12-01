@@ -59,6 +59,8 @@ def map_product(payload: dict) -> Product:
 
             variant_id=v.get("variant_id"),
 
+            image=(to_website_proxy_path(str(v["image_path"]).strip()) or "") if v.get("image_path") else "",
+
         )
 
         for v in payload.get("variants", [])

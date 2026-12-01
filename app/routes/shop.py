@@ -9,6 +9,7 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.config import get_settings
+from app.lib.druvo_api.client import DruvoApiClient
 from app.services.seo_service import organization_json_ld, product_json_ld, website_json_ld
 from app.services.seo_metadata import (
     breadcrumb_json_ld,
@@ -197,7 +198,13 @@ async def category_detail(
 
 @router.get("/product/{slug}", response_class=HTMLResponse)
 async def product_detail(request: Request, slug: str):
-    product = await catalog.get_product(slug)
+    product, unavailable = await catalog.lookup_product(slug)
+    if unavailable:
+        # DRUVO (stock) can't be reached: say so, and tell search engines it's temporary.
+        return templates.TemplateResponse(
+            request, "pages/unavailable.html", {"page_title": "Temporarily unavailable"},
+            status_code=503, headers={"Retry-After": "300"},
+        )
     if not product:
         return templates.TemplateResponse(request, "pages/404.html", {"page_title": "Not found"}, status_code=404)
     related = await catalog.list_products(CatalogFilters(category_slug=product.category_slug))
@@ -259,14 +266,20 @@ async def checkout_page(request: Request):
         and bool(settings.druvo_api_key)
     )
     payments_enabled = settings.payments_enabled
+    # Connected Order by email reserves live stock, so only offer it while DRUVO answers.
+    ordering_available = True
+    if settings.email_orders_connected:
+        ordering_available = await DruvoApiClient.from_settings(settings).is_reachable()
     return templates.TemplateResponse(
         request,
         "pages/checkout.html",
         {
             "page_title": "Checkout",
+            "ordering_available": ordering_available,
             "checkout_ready": checkout_ready,
             "payments_enabled": payments_enabled,
             "email_orders": settings.email_orders_enabled,
+            "email_orders_connected": settings.email_orders_connected,
             "stripe_publishable_key": settings.stripe_publishable_key if payments_enabled else "",
         },
     )

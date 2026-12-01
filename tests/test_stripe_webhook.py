@@ -92,6 +92,8 @@ async def test_successful_webhook_creates_one_order(checkout_db, stripe_env):
     save_pending(external_order_id, "buyer@druvo.uk", "Stripe Tester", _pending_lines(), stripe_session_id="cs_test_123")
 
     mock_orders = MagicMock(spec=WebsiteOrderService)
+    mock_orders.confirm_payment = AsyncMock(return_value=None)  # no held order: pre-reservation checkout
+    mock_orders.release_reservation = AsyncMock(return_value=False)
     mock_orders.submit_after_payment = AsyncMock(
         return_value={"order_id": 99, "external_order_id": external_order_id, "duplicate": False}
     )
@@ -114,6 +116,8 @@ async def test_duplicate_webhook_does_not_resubmit_order(checkout_db, stripe_env
     mark_status(external_order_id, "paid")
 
     mock_orders = MagicMock(spec=WebsiteOrderService)
+    mock_orders.confirm_payment = AsyncMock(return_value=None)  # no held order: pre-reservation checkout
+    mock_orders.release_reservation = AsyncMock(return_value=False)
     mock_orders.get_by_external_id = AsyncMock(return_value={"order_id": 99, "external_order_id": external_order_id})
     mock_orders.submit_after_payment = AsyncMock()
     service = StripeCheckoutService(order_service=mock_orders)
@@ -133,6 +137,8 @@ async def test_unpaid_session_does_not_create_order(checkout_db, stripe_env):
     save_pending(external_order_id, "buyer@druvo.uk", "Stripe Tester", _pending_lines())
 
     mock_orders = MagicMock(spec=WebsiteOrderService)
+    mock_orders.confirm_payment = AsyncMock(return_value=None)  # no held order: pre-reservation checkout
+    mock_orders.release_reservation = AsyncMock(return_value=False)
     mock_orders.submit_after_payment = AsyncMock()
     service = StripeCheckoutService(order_service=mock_orders)
 
@@ -153,6 +159,8 @@ async def test_expired_session_marks_checkout_expired(checkout_db, stripe_env):
     save_pending(external_order_id, "buyer@druvo.uk", "Stripe Tester", _pending_lines(), stripe_session_id="cs_expired")
 
     mock_orders = MagicMock(spec=WebsiteOrderService)
+    mock_orders.confirm_payment = AsyncMock(return_value=None)  # no held order: pre-reservation checkout
+    mock_orders.release_reservation = AsyncMock(return_value=False)
     service = StripeCheckoutService(order_service=mock_orders)
     event = {
         "type": "checkout.session.expired",
@@ -195,6 +203,10 @@ async def test_valid_checkout_session_completed_accepted(client, checkout_db, st
 
     event = {"type": "checkout.session.completed", "data": {"object": _completed_session(external_order_id, "cs_http")}}
     with patch("app.services.stripe_service.stripe.Webhook.construct_event", return_value=event), patch(
+        # No held order (checkout started before reservations), so fulfilment falls back to creating it.
+        "app.services.stripe_service.WebsiteOrderService.confirm_payment",
+        new=AsyncMock(return_value=None),
+    ), patch(
         "app.services.stripe_service.WebsiteOrderService.submit_after_payment",
         new=AsyncMock(return_value={"order_id": 77, "external_order_id": external_order_id, "duplicate": False}),
     ):
@@ -247,6 +259,8 @@ async def test_production_checkout_urls_use_render_host(checkout_db, stripe_env,
     get_settings.cache_clear()
 
     mock_orders = MagicMock(spec=WebsiteOrderService)
+    mock_orders.confirm_payment = AsyncMock(return_value=None)  # no held order: pre-reservation checkout
+    mock_orders.release_reservation = AsyncMock(return_value=False)
     mock_orders.validate_stock = AsyncMock(return_value={"ok": True, "lines": []})
     service = StripeCheckoutService(order_service=mock_orders)
 
@@ -292,6 +306,8 @@ async def test_webhook_fulfills_from_stripe_metadata_when_pending_missing(stripe
         },
     }
     mock_orders = MagicMock(spec=WebsiteOrderService)
+    mock_orders.confirm_payment = AsyncMock(return_value=None)  # no held order: pre-reservation checkout
+    mock_orders.release_reservation = AsyncMock(return_value=False)
     mock_orders.submit_after_payment = AsyncMock(
         return_value={"order_id": 55, "external_order_id": external_order_id, "duplicate": False}
     )
@@ -308,6 +324,10 @@ async def test_druvo_rejection_returns_clear_503_not_generic(client, checkout_db
     save_pending(external_order_id, "buyer@druvo.uk", "Stripe Tester", _pending_lines())
     event = {"type": "checkout.session.completed", "data": {"object": _completed_session(external_order_id)}}
     with patch("app.services.stripe_service.stripe.Webhook.construct_event", return_value=event), patch(
+        # No held order (checkout started before reservations), so fulfilment falls back to creating it.
+        "app.routes.stripe_webhook.stripe_checkout._orders.confirm_payment",
+        new=AsyncMock(return_value=None),
+    ), patch(
         "app.routes.stripe_webhook.stripe_checkout._orders.submit_after_payment",
         new=AsyncMock(side_effect=CatalogApiError("reject", cause="http_500")),
     ):
@@ -324,6 +344,8 @@ async def test_druvo_rejection_returns_clear_503_not_generic(client, checkout_db
 @pytest.mark.asyncio
 async def test_create_payment_session_stores_metadata_backup(checkout_db, stripe_env):
     mock_orders = MagicMock(spec=WebsiteOrderService)
+    mock_orders.confirm_payment = AsyncMock(return_value=None)  # no held order: pre-reservation checkout
+    mock_orders.release_reservation = AsyncMock(return_value=False)
     mock_orders.validate_stock = AsyncMock(return_value={"ok": True, "lines": []})
     service = StripeCheckoutService(order_service=mock_orders)
     fake_session = MagicMock(id="cs_meta2", url="https://checkout.stripe.com/c/pay/cs_meta2")
@@ -377,6 +399,8 @@ async def test_cancel_page_shows_no_order_message(client):
 @pytest.mark.asyncio
 async def test_create_payment_session_redirect_url(checkout_db, stripe_env):
     mock_orders = MagicMock(spec=WebsiteOrderService)
+    mock_orders.confirm_payment = AsyncMock(return_value=None)  # no held order: pre-reservation checkout
+    mock_orders.release_reservation = AsyncMock(return_value=False)
     mock_orders.validate_stock = AsyncMock(return_value={"ok": True, "lines": []})
     service = StripeCheckoutService(order_service=mock_orders)
 

@@ -88,17 +88,25 @@ function initProductPage() {
 
 
 
+  // Show the selected colour's own photo as the main image and highlight its thumbnail.
+  function showVariantImage(variant) {
+    if (!mainImage || !variant || !variant.image) return;
+    if (mainImage.getAttribute("src") !== variant.image) mainImage.src = variant.image;
+    document.querySelectorAll("[data-gallery-thumb]").forEach((el) => {
+      el.classList.toggle("active", el.dataset.galleryThumb === variant.image);
+    });
+  }
+
   function refreshVariantButtons() {
 
     document.querySelectorAll("[data-variant-size]").forEach((btn) => {
 
       const size = btn.dataset.variantSize;
 
-      const enabled = selectedColour
-
-        ? comboInStock(size, selectedColour)
-
-        : variants.some((v) => v.size === size && v.stock_quantity > 0);
+      // Enable any size in stock in some colour; the click handler then moves the
+      // colour to an in-stock match. Checking only the current colour locked shoppers
+      // into the first combo (e.g. Beige/XL disabled every L and every other colour).
+      const enabled = variants.some((v) => v.size === size && v.stock_quantity > 0);
 
       btn.disabled = !enabled;
 
@@ -110,11 +118,7 @@ function initProductPage() {
 
       const colour = btn.dataset.variantColour;
 
-      const enabled = selectedSize
-
-        ? comboInStock(selectedSize, colour)
-
-        : variants.some((v) => v.colour === colour && v.stock_quantity > 0);
+      const enabled = variants.some((v) => v.colour === colour && v.stock_quantity > 0);
 
       btn.disabled = !enabled;
 
@@ -135,6 +139,8 @@ function initProductPage() {
 
 
     const variant = currentVariant();
+
+    showVariantImage(variant);
 
     if (!variant || variant.stock_quantity <= 0) {
 
