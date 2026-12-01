@@ -203,6 +203,10 @@ async def test_valid_checkout_session_completed_accepted(client, checkout_db, st
 
     event = {"type": "checkout.session.completed", "data": {"object": _completed_session(external_order_id, "cs_http")}}
     with patch("app.services.stripe_service.stripe.Webhook.construct_event", return_value=event), patch(
+        # No held order (checkout started before reservations), so fulfilment falls back to creating it.
+        "app.services.stripe_service.WebsiteOrderService.confirm_payment",
+        new=AsyncMock(return_value=None),
+    ), patch(
         "app.services.stripe_service.WebsiteOrderService.submit_after_payment",
         new=AsyncMock(return_value={"order_id": 77, "external_order_id": external_order_id, "duplicate": False}),
     ):
@@ -320,6 +324,10 @@ async def test_druvo_rejection_returns_clear_503_not_generic(client, checkout_db
     save_pending(external_order_id, "buyer@druvo.uk", "Stripe Tester", _pending_lines())
     event = {"type": "checkout.session.completed", "data": {"object": _completed_session(external_order_id)}}
     with patch("app.services.stripe_service.stripe.Webhook.construct_event", return_value=event), patch(
+        # No held order (checkout started before reservations), so fulfilment falls back to creating it.
+        "app.routes.stripe_webhook.stripe_checkout._orders.confirm_payment",
+        new=AsyncMock(return_value=None),
+    ), patch(
         "app.routes.stripe_webhook.stripe_checkout._orders.submit_after_payment",
         new=AsyncMock(side_effect=CatalogApiError("reject", cause="http_500")),
     ):
