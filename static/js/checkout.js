@@ -99,6 +99,7 @@ async function placeOrder() {
   const summary = document.getElementById("checkout-summary");
   const ready = summary?.dataset.checkoutReady === "true";
   const paymentsEnabled = summary?.dataset.paymentsEnabled === "true";
+  const stripeTestMode = summary?.dataset.stripeTestMode === "true";
   const status = document.getElementById("checkout-status");
   const button = document.getElementById("place-order");
   const cart = getCart();
@@ -142,7 +143,7 @@ async function placeOrder() {
     }
 
     if (paymentsEnabled) {
-      status.textContent = "Redirecting to secure Stripe checkout (test mode)…";
+      status.textContent = `Redirecting to secure Stripe checkout${stripeTestMode ? " (test mode)" : ""}…`;
       const response = await fetch("/api/checkout/payment-session", {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
