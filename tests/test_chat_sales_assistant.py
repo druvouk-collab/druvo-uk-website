@@ -118,3 +118,17 @@ def test_abroad_and_remote_destinations():
 def test_delivery_and_returns_combined_answer_has_tracking():
     r = ChatSalesService().delivery_and_returns_reply(_Snap([]))
     assert "**Delivery:**" in r.text and "**Returns:**" in r.text and "/account/orders" in r.text
+
+
+# ---- existing orders ----
+def test_where_is_my_order_points_to_secure_tracking_page():
+    import asyncio
+    from types import SimpleNamespace
+    from app.services.chat_order_tracking_service import ChatOrderTrackingService
+
+    settings = SimpleNamespace(email_orders_enabled=False, contact_email="x@y.z", openai_api_key="", chat_model="")
+    orders = SimpleNamespace(live_orders_enabled=True)
+    presentation = SimpleNamespace(present=lambda text, locale: asyncio.sleep(0, result=text))
+    svc = ChatOrderTrackingService(settings=settings, orders=orders, presentation=presentation)
+    r = asyncio.run(svc.handle("Where is my order?", [], "en-GB"))
+    assert "order number" in r.reply and "/account/orders" in r.reply

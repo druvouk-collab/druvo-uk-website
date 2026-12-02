@@ -114,7 +114,11 @@ class ChatOrderTrackingService:
         if not self._orders.live_orders_enabled:
             text = NOT_ENABLED.format(email=self._settings.contact_email)
             return ChatOrderTrackingResult(reply=await self._present(text, locale))
-        return ChatOrderTrackingResult(reply=await self._present(ORDER_REF_PROMPT, locale))
+        text = (
+            f"{ORDER_REF_PROMPT} Or sign in to see your orders and tracking securely at "
+            "/account/orders — your dispatch email also has your tracking number."
+        )
+        return ChatOrderTrackingResult(reply=await self._present(text, locale))
 
     async def _handle_order_ref_step(self, order_ref: str, locale: str) -> ChatOrderTrackingResult:
         normalized = order_ref.strip()
