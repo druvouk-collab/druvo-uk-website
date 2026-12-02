@@ -672,9 +672,17 @@ class ChatCommerceService:
         for item in reversed(history):
             role = item.role if hasattr(item, "role") else item.get("role")
             content = item.content if hasattr(item, "content") else item.get("content", "")
-            if role == "user" and self._category_tokens(str(content)):
+            if role == "user" and self._catalogue_tokens(str(content), snapshot):
                 return str(content)
         return ""
+
+    def _catalogue_tokens(self, message: str, snapshot: WebsiteKnowledgeSnapshot) -> list[str]:
+        """Category tokens from an earlier message that actually name something in the shop.
+
+        Stops quick-button phrases like "Find my size" or "Any offers?" being treated as a category.
+        """
+        vocab = " ".join(f"{p.category_name} {p.name}".lower() for p in snapshot.live_products)
+        return [t for t in self._category_tokens(message) if t in vocab]
 
     def _cheapest_answer(
         self,
