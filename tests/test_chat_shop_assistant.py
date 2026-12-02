@@ -137,7 +137,7 @@ async def test_ambiguous_size_question_asks_which_item(client):
 @pytest.mark.asyncio
 async def test_widget_has_quick_buttons(client):
     html = (await client.get("/")).text
-    for label in ("Find a product", "Delivery &amp; returns", "How to order", "Contact us"):
+    for label in ("Shop offers", "What's in stock?", "Find my size", "Delivery &amp; returns"):
         assert label in html
 
 
