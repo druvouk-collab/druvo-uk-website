@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from app.config import get_settings
 from app.services.catalog_visibility import is_live_catalog_product
 from app.services.chat_message_normalizer import normalize_customer_message
+from app.services.chat_sales_service import ChatSalesService
 from app.services.website_knowledge_service import CartSummary, WebsiteKnowledgeService, WebsiteKnowledgeSnapshot
 from app.types.commerce import Product, ProductVariant
 
@@ -149,6 +150,16 @@ class ChatCommerceService:
         last = last_slugs or []
         hist = history or []
 
+        # Sales assistant: offers, delivery dates and delivery+returns come first so they always use the
+        # storefront's live promotions, prices and delivery rules.
+        sales = ChatSalesService()
+        if sales.is_delivery_and_returns(lower):
+            return self._sales_to_reply(sales.delivery_and_returns_reply(snapshot), snapshot)
+        if sales.is_delivery_date_question(lower):
+            return self._sales_to_reply(sales.delivery_date_reply(normalized, snapshot), snapshot)
+        if sales.is_offers_question(lower) and not snapshot.degraded:
+            return self._sales_to_reply(sales.offers_reply(snapshot), snapshot)
+
         context_product = self.resolve_context_product(message, snapshot, last)
         if context_product and is_live_catalog_product(context_product):
             card = self.product_card(context_product, snapshot.site_url)
@@ -167,6 +178,12 @@ class ChatCommerceService:
         )
         if page_product and is_live_catalog_product(page_product):
             return self._products_answer(message, [page_product], snapshot)
+
+        if sales.is_size_question(lower) and not snapshot.degraded and (
+            re.search(r"\b(find my size|my size)\b", lower)
+            or not (self._looks_like_specific_product_request(normalized) or self._match_products(normalized, snapshot.live_products))
+        ):
+            return self._sales_to_reply(sales.size_reply(normalized, snapshot), snapshot)
 
         if self._is_basket_question(lower) and cart and cart.item_count:
             return ChatCommerceReply(text=self._basket_summary(cart, snapshot))
@@ -310,6 +327,13 @@ class ChatCommerceService:
                 )
 
         return None
+
+    def _sales_to_reply(self, sales_reply, snapshot: WebsiteKnowledgeSnapshot) -> ChatCommerceReply:
+        return ChatCommerceReply(
+            text=sales_reply.text,
+            products=[self.product_card(p, snapshot.site_url) for p in sales_reply.products],
+            context_product_slugs=[p.slug for p in sales_reply.products],
+        )
 
     def _delivery_answer(self, snapshot: WebsiteKnowledgeSnapshot, cart: CartSummary | None) -> str:
         base = snapshot.policies.delivery_summary
