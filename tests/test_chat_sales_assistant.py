@@ -132,3 +132,19 @@ def test_where_is_my_order_points_to_secure_tracking_page():
     svc = ChatOrderTrackingService(settings=settings, orders=orders, presentation=presentation)
     r = asyncio.run(svc.handle("Where is my order?", [], "en-GB"))
     assert "order number" in r.reply and "/account/orders" in r.reply
+
+
+def test_budget_question_after_quick_button_is_not_filtered_by_button_words():
+    from types import SimpleNamespace
+    from app.services.chat_commerce_service import ChatCommerceService
+
+    svc = ChatCommerceService.__new__(ChatCommerceService)
+    snap = _Snap([_jacket()])
+    hist = [SimpleNamespace(role="user", content="Find my size"),
+            SimpleNamespace(role="user", content="Any offers?")]
+    assert svc._catalogue_tokens("Find my size", snap) == []
+    assert svc._catalogue_tokens("any jackets?", snap) == ["jackets"]
+    svc._knowledge = SimpleNamespace(product_by_slug=lambda s, slug: None)
+    assert svc._build_category_context("", hist, [], snap) == ""
+    r = svc._under_price_answer(35, snap, "")
+    assert "Corduroy" in r.text
