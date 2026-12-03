@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block robots %}noindex, nofollow{% endblock %}
 {% block content %}
-<div class="container page-header"><h1>Payment successful</h1></div>
+<div class="container page-header"><h1>{{ page_title }}</h1></div>
 <div class="container content-card">
   {% if paid and order %}
   <p>Thank you — your payment was received and your order is confirmed in DRUVO AI.</p>
@@ -14,6 +14,9 @@
   {% if external_order_id %}
   <p class="product-meta">Reference: {{ external_order_id }}</p>
   {% endif %}
+  {% elif session_status == "expired" %}
+  <p>This checkout expired before payment was made, so you have not been charged and no order was placed.</p>
+  <p>The item has been returned to the shop if it is still available.</p>
   {% else %}
   <p>We could not confirm payment for this session yet. If you completed checkout, your order will appear shortly once Stripe confirms payment.</p>
   {% if session_id %}

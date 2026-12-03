@@ -196,8 +196,17 @@ async def category_detail(
     return templates.TemplateResponse(request, "pages/category.html", ctx)
 
 
+# Product links from before the shop was connected to DRUVO stock (old static catalogue).
+# Old links are shared and indexed, so send them to the current product page.
+LEGACY_PRODUCT_SLUGS = {
+    "balance-cream-2-piece-sweatshirt-jogger-tracksuit-set-l": "druvo-0001-l-cream",
+}
+
+
 @router.get("/product/{slug}", response_class=HTMLResponse)
 async def product_detail(request: Request, slug: str):
+    if slug in LEGACY_PRODUCT_SLUGS and get_settings().catalog_source == "druvo_api":
+        return RedirectResponse(f"/product/{LEGACY_PRODUCT_SLUGS[slug]}", status_code=301)
     product, unavailable = await catalog.lookup_product(slug)
     if unavailable:
         # DRUVO (stock) can't be reached: say so, and tell search engines it's temporary.
@@ -291,8 +300,9 @@ async def checkout_success(request: Request, session_id: str = ""):
     from app.services.stripe_service import StripeCheckoutService
 
     context = {
-        "page_title": "Payment successful",
+        "page_title": "Checking your payment",
         "session_id": session_id,
+        "session_status": "",
         "paid": False,
         "order": None,
         "external_order_id": "",
@@ -303,6 +313,10 @@ async def checkout_success(request: Request, session_id: str = ""):
             context.update(await StripeCheckoutService().get_success_context(session_id))
         except Exception:
             pass
+    if context.get("paid"):
+        context["page_title"] = "Payment successful"
+    elif context.get("session_status") == "expired":
+        context["page_title"] = "Payment not completed"
     return templates.TemplateResponse(request, "pages/checkout_success.html", context)
 
 

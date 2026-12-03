@@ -389,6 +389,31 @@ async def test_success_page_shows_paid_order(client, stripe_env):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "session_status,expected",
+    [("expired", "Payment not completed"), ("open", "Checking your payment")],
+)
+async def test_success_page_does_not_claim_unpaid_payment(client, stripe_env, session_status, expected):
+    mock_service = MagicMock()
+    mock_service.get_success_context = AsyncMock(
+        return_value={
+            "session_id": "cs_test_unpaid",
+            "payment_status": "unpaid",
+            "session_status": session_status,
+            "external_order_id": "web-unpaid-1",
+            "customer_email": "",
+            "paid": False,
+            "order": None,
+        }
+    )
+    with patch("app.services.stripe_service.StripeCheckoutService", return_value=mock_service):
+        response = await client.get("/checkout/success?session_id=cs_test_unpaid")
+    assert response.status_code == 200
+    assert "Payment successful" not in response.text
+    assert expected in response.text
+
+
+@pytest.mark.asyncio
 async def test_cancel_page_shows_no_order_message(client):
     response = await client.get("/checkout/cancel?external_order_id=web-cancel-1")
     assert response.status_code == 200
