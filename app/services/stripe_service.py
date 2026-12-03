@@ -298,6 +298,7 @@ class StripeCheckoutService:
         return {
             "session_id": session_id,
             "payment_status": self._session_field(session, "payment_status"),
+            "session_status": self._session_field(session, "status"),
             "external_order_id": external_order_id,
             "customer_email": customer_email,
             "order": order,
